@@ -1,0 +1,12 @@
+BuckyOS Client Libraries
+Copyright BuckyOS contributors
+
+The first-party code in this repository is licensed under the Apache License,
+Version 2.0. The LICENSE file contains the license text. Third-party
+dependencies retain their own copyright notices and licenses.
+
+The code was extracted from the BuckyOS repository
+(https://github.com/buckyos/buckyos), which is distributed under
+AGPL-3.0-only; PROVENANCE.md records the source files and commits. This notice
+covers the copies in this repository only. It does not relicense the BuckyOS
+runtime or any other program.

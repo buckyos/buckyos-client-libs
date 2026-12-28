@@ -1,0 +1,49 @@
+{
+  "name": "@buckyos/desktop-shared",
+  "version": "0.1.0",
+  "description": "Zone data, appearance and app-frame rules shared by the BuckyOS Desktop and the BuckyOS App",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/buckyos/buckyos-client-libs.git",
+    "directory": "packages/desktop-shared"
+  },
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    "./tokens.css": "./dist/tokens.css",
+    "./package.json": "./package.json",
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:tarball": "node scripts/test-tarball.mjs",
+    "prepack": "node scripts/build.mjs"
+  },
+  "peerDependencies": {
+    "buckyos": "^0.7.236"
+  },
+  "devDependencies": {
+    "@types/node": "^24.12.0",
+    "buckyos": "^0.7.236",
+    "typescript": "~5.9.3",
+    "vite": "^7.0.4",
+    "vitest": "3.2.4"
+  }
+}

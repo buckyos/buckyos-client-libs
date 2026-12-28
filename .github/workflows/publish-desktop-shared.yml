@@ -1,0 +1,48 @@
+name: Publish desktop-shared
+
+run-name: Publish @buckyos/desktop-shared by @${{ github.actor }}
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-desktop-shared
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: packages/desktop-shared
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+      - run: pnpm test
+      - name: Pack and verify the tarball
+        run: |
+          mkdir -p "$RUNNER_TEMP/package"
+          npm pack --pack-destination "$RUNNER_TEMP/package"
+          node scripts/test-tarball.mjs "$RUNNER_TEMP"/package/*.tgz
+      - name: Publish the verified tarball
+        run: |
+          npm publish "$RUNNER_TEMP"/package/*.tgz --tag latest
+          node -p "'Published @buckyos/desktop-shared ' + require('./package.json').version + ' from ' + process.env.GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-shared
+          path: ${{ runner.temp }}/package/*.tgz

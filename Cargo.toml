@@ -1,0 +1,8 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+license = "Apache-2.0"
+repository = "https://github.com/buckyos/buckyos-client-libs"
+authors = ["BuckyOS contributors"]
