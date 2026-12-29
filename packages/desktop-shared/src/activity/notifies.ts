@@ -53,6 +53,9 @@ export function notificationTarget(view: NotifyView) {
   }
   const download = failedDownload(view)
   if (download) return page('task-center', taskPath(download.taskId))
+  if (view.kind === 'notice' && sender === 'system:aicc' && event === 'ai.provider_balance' && link === '/app/my-sn-account') {
+    return { app: 'my-sn-account', path: '/', href: link }
+  }
   if (view.kind === 'notice' && event === 'task.failed' && task && sender && /^[a-z0-9][a-z0-9.-]*$/.test(sender)
       && link === `/app/${sender}?${new URLSearchParams({ taskid: task })}`) return page(sender, link)
   if (link && sender === 'system:msg-center' && event === 'friend.request' && /^\/messagehub\?entityId=[^&#]+&sessionId=[^&#]+&messageId=[^&#]+$/.test(link)) {

@@ -354,6 +354,14 @@ test('feed: one unreachable source does not hide the others', async () => {
   equal(keys(activity), ['notify-a'])
 })
 
+test('only the SN balance notice from AICC opens My SN Account directly', () => {
+  const source = { event_type: 'ai.provider_balance', app_id: 'system:aicc', link: '/app/my-sn-account' }
+  equal(notificationTarget(notice('n', 1, { source })), { app: 'my-sn-account', path: '/', href: source.link })
+  for (const patch of [{ app_id: 'notes' }, { link: source.link + '?nonce=123' }, { link: 'https://other.example/' }, { event_type: 'ai.credit' }]) {
+    equal(notificationTarget(notice('n', 1, { source: { ...source, ...patch } })).href, '/messagehub?notify=n')
+  }
+})
+
 test('an event and its validated task select one target, other links stay on the card', () => {
   const source = { event_type: 'task.failed', app_id: 'system:control-panel', subject_task_id: 't-42', link: '/taskcenter?taskid=t-42' }
   equal(notificationTarget(notice('n', 1, { source })), { app: 'task-center', path: '/?taskid=t-42', href: source.link })

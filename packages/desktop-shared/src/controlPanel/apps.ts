@@ -71,6 +71,7 @@ export interface AppPresentationText {
 
 export interface AppsListResponse {
   is_zone_owner?: boolean
+  has_sn?: boolean
   user_id: string
   total: number
   apps: AppSummary[]
