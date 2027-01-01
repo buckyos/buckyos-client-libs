@@ -9,7 +9,7 @@ import type { ZoneChannel } from '../channel.ts'
 import { readAgentDids } from '../controlPanel/account.ts'
 import { projectOwner, type ProjectedOwner, type ProjectionLabels } from '../messagehub/projection.ts'
 import { applySessionPref, defaultSessionPrefs, groupName, participatedGroups, sessionTitle, type SessionPrefs } from '../messagehub/session.ts'
-import { collectUnreadRecords, markRecordsRead } from '../messagehub/unread.ts'
+import { ackNotices, collectUnreadRecords, markRecordsRead } from '../messagehub/unread.ts'
 import type {
   Contact,
   GroupsByMember,
@@ -94,18 +94,23 @@ export class ConversationReader {
   async markRead(sessionId: string, boundary = this.readBoundary(sessionId)): Promise<void> {
     if (!boundary) return
     const records: SessionMessageItem[] = []
+    const notices = new Set<string>()
     await collectUnreadRecords(
       request => this.listSession(request),
       { owner: this.options.owner, sessionId, boundary },
       records,
+      undefined,
+      notices,
     )
     this.fullReadAt = -Infinity
     const failures: unknown[] = []
+    const collect = (results: PromiseSettledResult<unknown>[]) => results.forEach(result => { if (result.status === 'rejected') failures.push(result.reason) })
     await markRecordsRead(
       (recordId, state) => this.call<MailboxRecord>('msg.update_record_state', { record_id: recordId, new_state: state }),
       records,
-      results => results.forEach(result => { if (result.status === 'rejected') failures.push(result.reason) }),
+      collect,
     )
+    await ackNotices(notifyId => this.call('notify.ack', { notify_id: notifyId }), notices, collect)
     if (failures.length > 0) throw failures[0]
   }
 
