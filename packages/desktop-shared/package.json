@@ -1,6 +1,6 @@
 {
   "name": "@buckyos/desktop-shared",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Zone data, appearance and app-frame rules shared by the BuckyOS Desktop and the BuckyOS App",
   "license": "Apache-2.0",
   "repository": {

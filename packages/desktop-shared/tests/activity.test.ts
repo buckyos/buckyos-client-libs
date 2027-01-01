@@ -1,5 +1,5 @@
 import { test } from 'vitest'
-import { TaskOutcome, TaskPhase, type NotifyStatus, type NotifyView } from 'buckyos'
+import { NOTIFY_INTENT, TaskOutcome, TaskPhase, type ndn, type NotifyStatus, type NotifyView } from 'buckyos'
 import type { ZoneChannel } from '../src/channel.ts'
 import { ActivityFeed } from '../src/activity/feed.ts'
 import { ConversationReader } from '../src/activity/conversations.ts'
@@ -19,7 +19,8 @@ import { notifyItem, notificationTarget } from '../src/activity/notifies.ts'
 import { SummaryReader, watchSummary } from '../src/activity/summary.ts'
 import { createTaskReader } from '../src/activity/tasks.ts'
 import type { ProjectionLabels } from '../src/messagehub/projection.ts'
-import type { MailboxRecord, SessionSummary } from '../src/messagehub/wire.ts'
+import { ackNotices, collectUnreadRecords } from '../src/messagehub/unread.ts'
+import type { MailboxRecord, SessionMessageItem, SessionSummary } from '../src/messagehub/wire.ts'
 
 const OWNER = 'did:bns:me'
 const ALICE = 'did:bns:alice'
@@ -46,7 +47,7 @@ interface FakeSession { id: string; from: string; text: string; at: number; unre
 function zone(sessions: FakeSession[], options: { muted?: string[]; titles?: Record<string, string>; notifies?: NotifyView[]; summary?: 'ok' | 'missing' } = {}) {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = []
   const notifies = new Map((options.notifies ?? []).map((view) => [view.notify_id, view]))
-  const records = new Map(sessions.map((session) => [session.id, Array.from({ length: session.unread }, (_, index) => ({ id: `${session.id}:${index}`, at: session.at - index, read: false }))]))
+  const records = new Map(sessions.map((session) => [session.id, Array.from({ length: session.unread }, (_, index): { id: string; at: number; read: boolean; msg?: ndn.MsgObject } => ({ id: `${session.id}:${index}`, at: session.at - index, read: false }))]))
   const unreadOf = (session: FakeSession) => records.get(session.id)!.filter((record) => !record.read).length
   const summaryOf = (session: FakeSession): SessionSummary => {
     const group = session.kind === 'group_msg'
@@ -75,7 +76,7 @@ function zone(sessions: FakeSession[], options: { muted?: string[]; titles?: Rec
         ]
       }
       case 'msg.list_sessions': return { items: [...sessions].sort((a, b) => b.at - a.at).map(summaryOf) }
-      case 'msg.list_session': return { items: records.get(String(params.session_id))!.map((record) => ({ record_id: record.id, msg_id: record.id, direction: 'in', box_kind: 'INBOX', sort_key: record.at, from: ALICE, to: OWNER, recipient_state: record.read ? 'READ' : 'UNREAD' })) }
+      case 'msg.list_session': return { items: records.get(String(params.session_id))!.map((record) => ({ record_id: record.id, msg_id: record.id, direction: 'in', box_kind: 'INBOX', sort_key: record.at, from: ALICE, to: OWNER, recipient_state: record.read ? 'READ' : 'UNREAD', ...(record.msg ? { msg: record.msg } : {}) })) }
       case 'msg.update_record_state': {
         const record = [...records.values()].flat().find((item) => item.id === params.record_id)!
         record.read = params.new_state === 'READ'
@@ -151,6 +152,49 @@ test('names, groups and session settings are reused for a while; a conversation 
   backend.records.get(`dm:${ALICE}`)!.push({ id: `dm:${ALICE}:new`, at: 8_000, read: false })
   await reader.markRead(`dm:${ALICE}`)
   equal(backend.records.get(`dm:${ALICE}`)!.map((record) => record.read), [true, true, false], 'a message that arrived since stays unread')
+})
+
+const card = (notifyId: string, kind: 'notice' | 'input'): ndn.MsgObject => ({
+  from: AGENT, to: [OWNER], kind: 'notify', created_at_ms: 1,
+  content: { content: notifyId, machine: { intent: NOTIFY_INTENT, data: { version: 1, notify_id: notifyId, kind, category: 'agent', level: 'normal', home: false, source: { agent_did: AGENT }, prompt: { title: notifyId }, url: '' } } },
+})
+
+test('unread notification cards are not records to mark: notices are listed by id, questions and status lines stay', async () => {
+  const item = (id: string, sortKey: number, msg?: ndn.MsgObject, state: SessionMessageItem['recipient_state'] = 'UNREAD', direction: SessionMessageItem['direction'] = 'in'): SessionMessageItem =>
+    ({ record_id: id, msg_id: id, direction, box_kind: 'INBOX', sort_key: sortKey, from: AGENT, to: OWNER, recipient_state: state, ...(msg ? { msg } : {}) })
+  const pages: SessionMessageItem[][] = [
+    [item('late', 9, card('nt-late', 'notice')), item('chat', 8), item('home', 7, card('nt-a', 'notice')), item('question', 6, card('nt-ask', 'input'))],
+    [item('copy', 5, card('nt-a', 'notice')), item('seen', 4, card('nt-seen', 'notice'), 'READ'), item('typing', 3, { from: AGENT, to: [OWNER], kind: 'notify', created_at_ms: 1, content: { content: 'typing' } }), item('sent', 2, card('nt-own', 'notice'), 'UNREAD', 'out')],
+  ]
+  const list = async (request: { cursor_sort_key?: number }) => request.cursor_sort_key === undefined ? { items: pages[0], next_cursor_sort_key: 6, next_cursor_record_id: 'question' } : { items: pages[1] }
+  const records: SessionMessageItem[] = []
+  const notices = new Set<string>()
+  await collectUnreadRecords(list, { owner: OWNER, sessionId: 's', boundary: { sort_key: 8, record_id: 'chat' } }, records, undefined, notices)
+  equal([records.map((record) => record.record_id), [...notices]], [['chat'], ['nt-a']])
+  const without: SessionMessageItem[] = []
+  await collectUnreadRecords(list, { owner: OWNER, sessionId: 's' }, without)
+  equal(without.map((record) => record.record_id), ['chat'], 'a caller that does not take notices leaves them unread')
+
+  const acked: string[] = []
+  const outcomes: string[] = []
+  await ackNotices(async (id) => { if (id === 'nt-3') throw Error('offline'); acked.push(id) }, Array.from({ length: 10 }, (_, index) => `nt-${index}`), (results) => outcomes.push(results.map((result) => result.status[0]).join('')))
+  equal([acked.length, outcomes], [9, ['fffrffff', 'ff']])
+})
+
+test('marking a conversation read acknowledges the notices in it and leaves questions and later arrivals', async () => {
+  const backend = zone(CHATS, { notifies: [notice('nt-a', 1), notice('nt-late', 2)] })
+  const reader = new ConversationReader({ channel: backend.channel, userId: 'me', owner: OWNER, labels: () => labels })
+  await reader.read()
+  backend.records.get(`dm:${ALICE}`)!.push(
+    { id: 'copy', at: 4_990, read: false, msg: card('nt-a', 'notice') },
+    { id: 'question', at: 4_980, read: false, msg: card('nt-ask', 'input') },
+    { id: 'late', at: 8_000, read: false, msg: card('nt-late', 'notice') },
+  )
+  await reader.markRead(`dm:${ALICE}`)
+  equal(backend.calls.filter((call) => call.method === 'notify.ack').map((call) => call.params.notify_id), ['nt-a'])
+  equal(backend.calls.filter((call) => call.method === 'msg.update_record_state').map((call) => call.params.record_id), [`dm:${ALICE}:0`, `dm:${ALICE}:1`])
+  equal(backend.notifies.get('nt-a')?.status, 'read')
+  equal(backend.notifies.get('nt-late')?.status, 'open')
 })
 
 // ── Rows and labels ──
